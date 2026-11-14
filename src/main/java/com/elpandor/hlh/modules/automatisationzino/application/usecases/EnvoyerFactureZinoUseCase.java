@@ -74,6 +74,7 @@ public class EnvoyerFactureZinoUseCase {
             // 2. Conversion en FacturePayload (regroupé par mode de paiement)
             List<FacturePayload> facturePayloads = facturePayloadConverter.convertir(tickets);
             log.info("factures générées {}", facturePayloads.size());
+            log.info("Point de vente {}", nomPointDeVente);
 
             // 3. Pour chaque facture, envoi via ZinoApimService
             int successCount = 0;
@@ -85,7 +86,7 @@ public class EnvoyerFactureZinoUseCase {
             if (nomPointDeVente == null) {
                 pointVenteDtoList = pointVenteService.getAllByOrganisationName(entrepriseZino);
             } else {
-                PointVenteDto pointVente = pointVenteService.findByNom(nomPointDeVente);
+                PointVenteDto pointVente = pointVenteService.findByNom(nomPointDeVente.trim());
                 if (pointVente != null) pointVenteDtoList.add(pointVente);
             }
             List<Map<String, String>> liensFacture = new ArrayList<>();

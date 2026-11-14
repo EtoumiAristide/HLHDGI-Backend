@@ -158,6 +158,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_print_agents_cle ON print_agents(api_key_h
 ALTER TABLE print_agents ADD COLUMN IF NOT EXISTS supprime BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE print_agents ADD COLUMN IF NOT EXISTS date_suppression TIMESTAMP;
 
+-- Idempotence des tickets Zino : un ticket (code établissement + numéro) n'est envoyé qu'une fois à la FNE
+CREATE TABLE IF NOT EXISTS tickets_zino_traites (
+    id BIGSERIAL PRIMARY KEY,
+    code_etablissement VARCHAR(50) NOT NULL,
+    num_ticket VARCHAR(50) NOT NULL,
+    statut VARCHAR(20) NOT NULL,
+    nom_fichier_source VARCHAR(255),
+    reference_fne VARCHAR(255),
+    lien_fne VARCHAR(1000),
+    date_creation TIMESTAMP NOT NULL,
+    date_traitement TIMESTAMP,
+    CONSTRAINT uk_tickets_zino_traites UNIQUE (code_etablissement, num_ticket)
+);
+
 COMMENT ON TABLE print_jobs IS 'File d''impression des tickets : un job par facture acceptée par la FNE, routé par code_etablissement';
 COMMENT ON COLUMN print_jobs.statut IS 'PENDING, DISPATCHED, PRINTED, FAILED';
 COMMENT ON COLUMN print_jobs.lease_until IS 'Fin du bail : sans accusé de réception avant cette date, le job est remis en file';

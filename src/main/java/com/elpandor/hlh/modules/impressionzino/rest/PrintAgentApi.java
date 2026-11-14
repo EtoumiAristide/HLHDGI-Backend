@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.DeferredResult;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -30,9 +31,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * API consommée par les agents d'impression (application desktop des points de vente).
@@ -44,9 +45,8 @@ import java.util.concurrent.TimeoutException;
  *   <li>{@code POST /jobs/poll}     : long-polling, renvoie les jobs de SON établissement (204 si rien)</li>
  *   <li>{@code POST /jobs/{id}/ack} : accusé de réception PRINTED / FAILED</li>
  * </ul>
- * Le long-polling garde un thread du serveur pendant l'attente (50 s maximum, sous le délai usuel de 60 s des
- * reverse proxies). C'est adapté à quelques dizaines de postes ; au-delà, voir la note d'évolution du document
- * d'architecture (DeferredResult ou WebSocket, le contrat de job ne change pas).
+ * Le long-polling est asynchrone ({@code DeferredResult}) : pendant l'attente (50 s maximum, sous le délai usuel de
+ * 60 s des reverse proxies), ni thread du serveur ni connexion à la base ne sont retenus.
  */
 @Slf4j
 @RestController
@@ -56,6 +56,13 @@ public class PrintAgentApi {
 
     private static final int ATTENTE_MAX_SECONDES = 50;
     private static final int LOT_MAX = 20;
+
+    /** Threads qui réservent les jobs au réveil d'un agent en attente (courte requête en base). */
+    private static final ExecutorService REVEIL_EXECUTOR = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "print-agent-reveil");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final PrintJobService printJobService;
     private final PrintSignalRegistry signalRegistry;
@@ -74,7 +81,7 @@ public class PrintAgentApi {
     }
 
     @PostMapping("/jobs/poll")
-    public ResponseEntity<List<PrintJobDto>> poll(
+    public DeferredResult<ResponseEntity<List<PrintJobDto>>> poll(
             HttpServletRequest request,
             @RequestParam(name = "waitSeconds", defaultValue = "25") int waitSeconds,
             @RequestParam(name = "max", defaultValue = "5") int max) {
@@ -84,33 +91,47 @@ public class PrintAgentApi {
         int attente = Math.max(0, Math.min(waitSeconds, ATTENTE_MAX_SECONDES));
         int lot = Math.max(1, Math.min(max, LOT_MAX));
 
+        // Traitement asynchrone : l'attente se fait SANS thread du serveur ni connexion à la base. Avec un retour
+        // synchrone, l'« open session in view » garde la connexion JDBC prise par les requêtes ci-dessous pendant
+        // toute l'attente (25 s), et quelques postes en attente suffisent à vider le pool de connexions.
+        DeferredResult<ResponseEntity<List<PrintJobDto>>> resultat = new DeferredResult<>(
+                (attente + 10) * 1000L, ResponseEntity.<List<PrintJobDto>>noContent().build());
+
         agentRepository.toucher(agent.getId(), LocalDateTime.now());
 
         List<PrintJobEntity> jobs = printJobService.reserver(code, agent.getAgentId(), lot);
-
-        if (jobs.isEmpty() && attente > 0) {
-            CompletableFuture<Void> signal = signalRegistry.enregistrer(code);
-            try {
-                // Revérification APRÈS enregistrement : évite de rater un job créé entre les deux étapes.
-                jobs = printJobService.reserver(code, agent.getAgentId(), lot);
-                if (jobs.isEmpty()) {
-                    try {
-                        signal.get(attente, TimeUnit.SECONDS);
-                    } catch (TimeoutException e) {
-                        // Pas de nouveau job : cas normal, l'agent se reconnectera.
-                    } catch (ExecutionException e) {
-                        log.warn("Signal d'impression en erreur pour {} : {}", code, e.getMessage());
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return ResponseEntity.noContent().build();
-                    }
-                    jobs = printJobService.reserver(code, agent.getAgentId(), lot);
-                }
-            } finally {
-                signalRegistry.retirer(code, signal);
-            }
+        if (!jobs.isEmpty() || attente == 0) {
+            resultat.setResult(reponse(jobs, agent, code));
+            return resultat;
         }
 
+        CompletableFuture<Void> signal = signalRegistry.enregistrer(code);
+        resultat.onCompletion(() -> signalRegistry.retirer(code, signal));
+        try {
+            // Revérification APRÈS enregistrement : évite de rater un job créé entre les deux étapes.
+            jobs = printJobService.reserver(code, agent.getAgentId(), lot);
+        } catch (RuntimeException e) {
+            signalRegistry.retirer(code, signal);
+            throw e;
+        }
+        if (!jobs.isEmpty()) {
+            resultat.setResult(reponse(jobs, agent, code));
+            return resultat;
+        }
+
+        // Réveil par un nouveau job ou fin du délai (cas normal : l'agent se reconnectera)
+        signal.orTimeout(attente, TimeUnit.SECONDS).whenCompleteAsync((v, erreur) -> {
+            try {
+                resultat.setResult(reponse(printJobService.reserver(code, agent.getAgentId(), lot), agent, code));
+            } catch (Exception e) {
+                log.warn("Réservation des jobs impossible pour l'agent {} : {}", agent.getAgentId(), e.getMessage());
+                resultat.setErrorResult(e);
+            }
+        }, REVEIL_EXECUTOR);
+        return resultat;
+    }
+
+    private ResponseEntity<List<PrintJobDto>> reponse(List<PrintJobEntity> jobs, PrintAgentEntity agent, String code) {
         if (jobs.isEmpty()) {
             return ResponseEntity.noContent().build();
         }
