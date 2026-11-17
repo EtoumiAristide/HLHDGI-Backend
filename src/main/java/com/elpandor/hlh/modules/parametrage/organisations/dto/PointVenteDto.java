@@ -18,4 +18,13 @@ public class PointVenteDto {
 
     private EtablissementDto etablissement;
 
+    @Size(max = 250)
+    private String adresse;
+
+    @Size(max = 50)
+    private String telephone;
+
+    @Size(max = 150)
+    private String nomVendeur;
+
 }

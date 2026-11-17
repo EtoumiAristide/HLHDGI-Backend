@@ -1,5 +1,7 @@
 package com.elpandor.hlh.modules.impressionzino.rest;
 
+import com.elpandor.hlh.modules.impressionzino.application.FactureA4Payload;
+import com.elpandor.hlh.modules.impressionzino.application.FactureA4Service;
 import com.elpandor.hlh.modules.impressionzino.application.PrintJobService;
 import com.elpandor.hlh.modules.impressionzino.application.PrintSignalRegistry;
 import com.elpandor.hlh.modules.impressionzino.application.dto.PrintAckRequest;
@@ -12,7 +14,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,6 +72,7 @@ public class PrintAgentApi {
     private final PrintSignalRegistry signalRegistry;
     private final PrintAgentJpaRepository agentRepository;
     private final ObjectMapper objectMapper;
+    private final FactureA4Service factureA4Service;
 
     @GetMapping("/me")
     public ResponseEntity<Map<String, Object>> me(HttpServletRequest request) {
@@ -156,6 +161,23 @@ public class PrintAgentApi {
         reponse.put("jobId", job.getId().toString());
         reponse.put("statut", job.getStatut().name());
         return ResponseEntity.ok(reponse);
+    }
+
+    /**
+     * PDF d'un job {@code FACTURE_A4}. Rendu à chaque appel (aucun fichier stocké) ; réservé à l'agent de
+     * l'établissement concerné.
+     */
+    @GetMapping("/jobs/{id}/document")
+    public ResponseEntity<byte[]> document(HttpServletRequest request, @PathVariable("id") UUID id) {
+        PrintAgentEntity agent = agentCourant(request);
+        PrintJobEntity job = printJobService.chargerPourAgent(id, agent.getCodeEtablissement());
+        if (!FactureA4Payload.TYPE_DOCUMENT.equals(job.getTypeDocument())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ce job n'a pas de document PDF");
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + job.getNumeroFacture() + ".pdf\"")
+                .body(factureA4Service.rendrePourJob(job));
     }
 
     private PrintAgentEntity agentCourant(HttpServletRequest request) {

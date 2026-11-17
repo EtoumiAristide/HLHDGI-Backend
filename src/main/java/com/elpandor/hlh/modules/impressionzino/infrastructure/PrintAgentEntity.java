@@ -55,6 +55,16 @@ public class PrintAgentEntity {
     @Column(name = "date_suppression")
     private LocalDateTime dateSuppression;
 
+    /** Facture A4 optionnelle pour le point de vente de cet agent (désactivée par défaut). */
+    @Builder.Default
+    @Column(name = "facture_a4_actif", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    private boolean factureA4Actif = false;
+
+    /** Tant que l'A4 est actif : garder (true) ou non le ticket 80 mm habituel. */
+    @Builder.Default
+    @Column(name = "ticket_thermique", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT TRUE")
+    private boolean ticketThermique = true;
+
     /** Dernier contact de l'agent (chaque poll le met à jour) : sert à détecter un poste hors ligne. */
     @Column(name = "last_seen_at")
     private LocalDateTime lastSeenAt;

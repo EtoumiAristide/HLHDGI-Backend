@@ -21,6 +21,27 @@ public class OrganisationDto implements Serializable {
 
     private String sigle;
 
+    @Size(max = 100)
+    private String regimeImposition;
+
+    @Size(max = 150)
+    private String centreImpots;
+
+    @Size(max = 150)
+    private String rccm;
+
+    @Size(max = 250)
+    private String referencesBancaires;
+
+    @Size(max = 250)
+    private String adresse;
+
+    @Size(max = 50)
+    private String telephone;
+
+    @Size(max = 150)
+    private String email;
+
     private Integer indexLectureFichier;
     private Boolean isOrderedByPaiementMethod;
     private Boolean isPrixUnitaireDefined;

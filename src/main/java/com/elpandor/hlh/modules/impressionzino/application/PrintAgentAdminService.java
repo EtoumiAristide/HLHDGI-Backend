@@ -100,6 +100,22 @@ public class PrintAgentAdminService {
      * Suppression logique : l'agent est désactivé, masqué des listes et sa clé ne fonctionne plus. La ligne est
      * conservée. Son identifiant est libéré (suffixe horodaté) pour permettre de recréer plus tard un agent du même nom.
      */
+    /** Règle la facture A4 de ce poste ; un champ {@code null} ne change pas. */
+    @Transactional
+    public PrintAgentEntity reglerFactureA4(String agentId, Boolean actif, Boolean ticketThermique) {
+        PrintAgentEntity agent = repository.findByAgentId(agentId)
+                .filter(a -> !a.isSupprime())
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Agent inconnu : " + agentId));
+        if (actif != null) {
+            agent.setFactureA4Actif(actif);
+        }
+        if (ticketThermique != null) {
+            agent.setTicketThermique(ticketThermique);
+        }
+        return agent;
+    }
+
     @Transactional
     public void supprimer(String agentId) {
         PrintAgentEntity agent = trouver(agentId);

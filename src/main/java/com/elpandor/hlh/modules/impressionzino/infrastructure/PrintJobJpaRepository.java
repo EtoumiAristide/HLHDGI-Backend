@@ -34,6 +34,8 @@ public interface PrintJobJpaRepository extends JpaRepository<PrintJobEntity, UUI
 
     boolean existsByNumeroFacture(String numeroFacture);
 
+    java.util.Optional<PrintJobEntity> findFirstByNumeroFacture(String numeroFacture);
+
     @Query("select distinct j.codeEtablissement from PrintJobEntity j "
             + "where j.statut = :statut and j.availableAt <= :now")
     List<String> codesAvecJobsLivrables(@Param("statut") PrintJobStatut statut,

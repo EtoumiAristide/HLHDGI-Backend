@@ -3,8 +3,11 @@ package com.elpandor.hlh.modules.impressionzino.application;
 import com.elpandor.hlh.modules.impressionzino.application.dto.TicketAImprimer;
 import com.elpandor.hlh.modules.impressionzino.application.event.PrintJobsCreatedEvent;
 import com.elpandor.hlh.modules.impressionzino.domain.PrintJobStatut;
+import com.elpandor.hlh.modules.impressionzino.infrastructure.PrintAgentEntity;
+import com.elpandor.hlh.modules.impressionzino.infrastructure.PrintAgentJpaRepository;
 import com.elpandor.hlh.modules.impressionzino.infrastructure.PrintJobEntity;
 import com.elpandor.hlh.modules.impressionzino.infrastructure.PrintJobJpaRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,6 +44,8 @@ public class PrintJobService {
 
     private final PrintJobJpaRepository repository;
     private final ApplicationEventPublisher events;
+    private final PrintAgentJpaRepository agentRepository;
+    private final ObjectMapper mapper;
 
     /** Durée pendant laquelle un job remis à un agent lui est réservé avant d'être redistribué. */
     @Value("${impression.lease-seconds:60}")
@@ -71,22 +76,38 @@ public class PrintJobService {
             return 0;
         }
 
+        // Facture A4 : réglage du poste de cet établissement (un agent par code ; à défaut A4 désactivée)
+        PrintAgentEntity poste = agentRepository.findByCodeEtablissementAndActifTrueAndSupprimeFalse(code).stream()
+                .max(java.util.Comparator.comparing(PrintAgentEntity::getLastSeenAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .orElse(null);
+        boolean a4Actif = poste != null && poste.isFactureA4Actif();
+        boolean ticketThermique = poste == null || poste.isTicketThermique();
+
         int crees = 0;
         for (TicketAImprimer ticket : tickets) {
-            if (repository.existsByNumeroFacture(ticket.numeroFacture())) {
-                log.warn("Un job d'impression existe déjà pour la facture {} : ignoré", ticket.numeroFacture());
-                continue;
+            // Facture A4 optionnelle : en plus du ticket 80 mm (ou à sa place, selon le réglage). Sans réponse FNE
+            // exploitable, le ticket thermique est TOUJOURS imprimé : une facture acceptée ne doit jamais rester sans papier.
+            boolean a4 = a4Actif && FactureA4Payload.eligible(ticket);
+            if (!a4 || ticketThermique) {
+                if (creerSiAbsent(code, fichierSourceId, nomFichierSource, ticket.numeroFacture(),
+                        ticket.typeDocument(), ticket.payloadJson())) {
+                    crees++;
+                }
             }
-            repository.save(PrintJobEntity.builder()
-                    .codeEtablissement(code)
-                    .fichierSourceId(fichierSourceId)
-                    .nomFichierSource(nomFichierSource)
-                    .numeroFacture(ticket.numeroFacture())
-                    .typeDocument(ticket.typeDocument())
-                    .payloadJson(ticket.payloadJson())
-                    .statut(PrintJobStatut.PENDING)
-                    .build());
-            crees++;
+            if (a4) {
+                try {
+                    if (creerSiAbsent(code, fichierSourceId, nomFichierSource,
+                            FactureA4Payload.numeroJob(ticket.numeroFacture(), 1), FactureA4Payload.TYPE_DOCUMENT,
+                            FactureA4Payload.construire(ticket.numeroFacture(), ticket.reponseFne(),
+                                    ticket.factureInitiale(), mapper))) {
+                        crees++;
+                    }
+                } catch (RuntimeException e) {
+                    log.error("Facture A4 non planifiée pour {} (le ticket thermique n'est pas affecté) : {}",
+                            ticket.numeroFacture(), e.getMessage(), e);
+                }
+            }
         }
 
         if (crees > 0) {
@@ -95,6 +116,24 @@ public class PrintJobService {
         }
         log.info("{} job(s) d'impression créé(s) pour l'établissement {} (source {})", crees, code, nomFichierSource);
         return crees;
+    }
+
+    private boolean creerSiAbsent(String code, Long fichierSourceId, String nomFichierSource,
+                                  String numeroFacture, String typeDocument, String payloadJson) {
+        if (repository.existsByNumeroFacture(numeroFacture)) {
+            log.warn("Un job d'impression existe déjà pour la facture {} : ignoré", numeroFacture);
+            return false;
+        }
+        repository.save(PrintJobEntity.builder()
+                .codeEtablissement(code)
+                .fichierSourceId(fichierSourceId)
+                .nomFichierSource(nomFichierSource)
+                .numeroFacture(numeroFacture)
+                .typeDocument(typeDocument)
+                .payloadJson(payloadJson)
+                .statut(PrintJobStatut.PENDING)
+                .build());
+        return true;
     }
 
     // ------------------------------------------------------------------ côté agent
@@ -164,6 +203,17 @@ public class PrintJobService {
             job.setAvailableAt(now.plusSeconds((long) retryBackoffSeconds * job.getTentatives()));
             log.warn("Job {} en échec (tentative {}/{}), nouvelle tentative à {} : {}",
                     jobId, job.getTentatives(), maxTentatives, job.getAvailableAt(), message);
+        }
+        return job;
+    }
+
+    /** Job d'un agent (lecture seule) : 404 si inconnu, 403 s'il concerne un autre établissement. */
+    @Transactional(readOnly = true)
+    public PrintJobEntity chargerPourAgent(UUID jobId, String codeEtablissementAgent) {
+        PrintJobEntity job = repository.findById(jobId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job d'impression inconnu"));
+        if (!job.getCodeEtablissement().equals(codeEtablissementAgent)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ce job concerne un autre établissement");
         }
         return job;
     }

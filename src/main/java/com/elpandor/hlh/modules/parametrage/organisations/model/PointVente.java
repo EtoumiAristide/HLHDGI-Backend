@@ -41,6 +41,19 @@ public class PointVente extends AuditModel {
     @Column(name = "isdelete")
     private Boolean isdelete;
 
+    // --- Facture A4 : surcharge les valeurs de l'établissement / organisation si renseignées ---
+    @Size(max = 250)
+    @Column(name = "adresse", length = 250)
+    private String adresse;
+
+    @Size(max = 50)
+    @Column(name = "telephone", length = 50)
+    private String telephone;
+
+    @Size(max = 150)
+    @Column(name = "nom_vendeur", length = 150)
+    private String nomVendeur;
+
 //    @Column(name = "isprincipal")
 //    private Integer isPrincipal;
 

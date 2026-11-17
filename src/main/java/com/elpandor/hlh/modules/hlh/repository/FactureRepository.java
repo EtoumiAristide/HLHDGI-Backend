@@ -20,6 +20,7 @@ public interface FactureRepository extends JpaRepository<Facture, Integer> {
     Page<Facture> findByPointVente_Etablissement_Organisation_RaisonSocialOrderByIdDesc(Pageable pageable, String entreprise);
 
     Facture findByReponseFNEContainingIgnoreCase(String numFacture);
+    java.util.Optional<Facture> findFirstByNumFactureOrderByIdDesc(String numFacture);
     List<Facture> findByAutomatisationFileName(String automatisationFileName);
 
     /**

@@ -16,4 +16,16 @@ public class EtablissementDto {
 
     private OrganisationDto organisation;
 
+    @Size(max = 250)
+    private String adresse;
+
+    @Size(max = 50)
+    private String telephone;
+
+    @Size(max = 150)
+    private String email;
+
+    @Size(max = 250)
+    private String referencesBancaires;
+
 }

@@ -16,6 +16,8 @@ public interface PrintAgentJpaRepository extends JpaRepository<PrintAgentEntity,
 
     Optional<PrintAgentEntity> findByAgentId(String agentId);
 
+    List<PrintAgentEntity> findByCodeEtablissementAndActifTrueAndSupprimeFalse(String codeEtablissement);
+
     List<PrintAgentEntity> findBySupprimeFalseOrderByDateCreationDesc();
 
     @Modifying

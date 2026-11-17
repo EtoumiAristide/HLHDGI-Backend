@@ -435,7 +435,10 @@ public class EnvoyerAvoirZinoUseCase {
             }
             json.put("referenceFNE", reference);
             json.put("lienFNE", lien);
-            return new TicketAImprimer(numeroFacture, TypeFacture.FACTURE_AVOIR.name(), objectMapper.writeValueAsString(json));
+            // Réponse FNE de l'avoir et référence de la facture d'origine : servent à la facture A4 optionnelle
+            String factureInitiale = lireJson(originale.getReponseFNE()).path("reference").asText(null);
+            return new TicketAImprimer(numeroFacture, TypeFacture.FACTURE_AVOIR.name(),
+                    objectMapper.writeValueAsString(json), reponseFneAvoir, factureInitiale);
         } catch (Exception e) {
             log.error("Ticket de l'avoir du ticket {} non préparé pour l'impression (avoir déjà accepté par la FNE): {}",
                     ticket.getNumTicket(), e.getMessage(), e);

@@ -153,7 +153,7 @@ public class EnvoyerFactureZinoUseCase {
                             dataFacture.put("lienFNE", jsonObject.get("token").getAsString());
                             liensFacture.add(dataFacture);
 
-                            ajouterTicketAImprimer(facturesImprimables, facture, dataFacture);
+                            ajouterTicketAImprimer(facturesImprimables, facture, dataFacture, response.getBody());
                         }
 
                     } else {
@@ -211,7 +211,8 @@ public class EnvoyerFactureZinoUseCase {
      * Ne doit JAMAIS faire échouer l'envoi : la facture est déjà acceptée et enregistrée, une erreur ici est
      * seulement journalisée (le ticket pourra être régénéré depuis la facture enregistrée).
      */
-    private void ajouterTicketAImprimer(List<TicketAImprimer> cible, FacturePayload facture, Map<String, String> lienFne) {
+    private void ajouterTicketAImprimer(List<TicketAImprimer> cible, FacturePayload facture, Map<String, String> lienFne,
+                                        String reponseFne) {
         try {
             ObjectNode ticket = objectMapper.valueToTree(facture);
             ticket.put("referenceFNE", lienFne.get("referenceFNE"));
@@ -225,7 +226,8 @@ public class EnvoyerFactureZinoUseCase {
             cible.add(new TicketAImprimer(
                     facture.getNumeroFacture(),
                     TypeFacture.FACTURE_VENTE.name(),
-                    objectMapper.writeValueAsString(ticket)));
+                    objectMapper.writeValueAsString(ticket),
+                    reponseFne));   // réponse FNE brute : sert à la facture A4 optionnelle (jamais exposée par l'API)
         } catch (Exception e) {
             log.error("Ticket non préparé pour l'impression de la facture {} (déjà acceptée par la FNE): {}",
                     facture.getNumeroFacture(), e.getMessage(), e);

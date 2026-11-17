@@ -47,6 +47,35 @@ public class Organisation extends AuditModel {
     @Column(name = "isdelete")
     private Boolean isdelete;
 
+    // --- Identité du vendeur imprimée sur la facture A4 ---
+    @Size(max = 100)
+    @Column(name = "regime_imposition", length = 100)
+    private String regimeImposition;
+
+    @Size(max = 150)
+    @Column(name = "centre_impots", length = 150)
+    private String centreImpots;
+
+    @Size(max = 150)
+    @Column(name = "rccm", length = 150)
+    private String rccm;
+
+    @Size(max = 250)
+    @Column(name = "references_bancaires", length = 250)
+    private String referencesBancaires;
+
+    @Size(max = 250)
+    @Column(name = "adresse", length = 250)
+    private String adresse;
+
+    @Size(max = 50)
+    @Column(name = "telephone", length = 50)
+    private String telephone;
+
+    @Size(max = 150)
+    @Column(name = "email", length = 150)
+    private String email;
+
     private Integer indexLectureFichier;
     private Boolean isOrderedByPaiementMethod;
     private Boolean isPrixUnitaireDefined;

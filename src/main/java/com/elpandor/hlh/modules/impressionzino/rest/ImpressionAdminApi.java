@@ -1,6 +1,7 @@
 package com.elpandor.hlh.modules.impressionzino.rest;
 
 import com.elpandor.hlh.common.utils.Utilities;
+import com.elpandor.hlh.modules.impressionzino.application.FactureA4Service;
 import com.elpandor.hlh.modules.impressionzino.application.PrintAgentAdminService;
 import com.elpandor.hlh.modules.impressionzino.application.PrintJobService;
 import com.elpandor.hlh.modules.impressionzino.application.dto.PrintJobResume;
@@ -9,7 +10,9 @@ import com.elpandor.hlh.modules.impressionzino.infrastructure.PrintAgentEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -43,9 +46,14 @@ public class ImpressionAdminApi {
 
     private final PrintJobService printJobService;
     private final PrintAgentAdminService agentAdminService;
+    private final FactureA4Service factureA4Service;
 
     @Value("${impression.admin-roles:ROLE_Admin,ROLE_Super-Admin,ROLE_frontend_Admin,ROLE_frontend_Super-Admin,ROLE_realm_Admin,ROLE_realm_Super-Admin}")
     private String[] rolesAdmin;
+
+    public record FactureA4Request(Boolean actif, Boolean ticketThermique) {
+    }
+
 
     public record CreerAgentRequest(String agentId, String codeEtablissement) {
     }
@@ -54,11 +62,13 @@ public class ImpressionAdminApi {
     }
 
     public record AgentResume(String agentId, String codeEtablissement, boolean actif,
-                              String derniereConnexion, String dateCreation) {
+                              String derniereConnexion, String dateCreation,
+                              boolean factureA4Actif, boolean ticketThermique) {
         static AgentResume from(PrintAgentEntity a) {
             return new AgentResume(a.getAgentId(), a.getCodeEtablissement(), a.isActif(),
                     a.getLastSeenAt() != null ? a.getLastSeenAt().toString() : null,
-                    a.getDateCreation() != null ? a.getDateCreation().toString() : null);
+                    a.getDateCreation() != null ? a.getDateCreation().toString() : null,
+                    a.isFactureA4Actif(), a.isTicketThermique());
         }
     }
 
@@ -94,6 +104,29 @@ public class ImpressionAdminApi {
         exigerAdmin(authentication);
         PrintJobResume job = PrintJobResume.from(printJobService.relancer(id));
         return Utilities.createSuccessResponse(HttpStatus.OK, job, "Job relancé");
+    }
+
+    // ------------------------------------------------------------------ facture A4 (optionnelle)
+
+    /** Met en file l'impression A4 d'une facture déjà émise (réimpression possible). */
+    @PostMapping("/factures/{numeroFacture}/a4")
+    public ResponseEntity<Map<String, Object>> imprimerA4(Authentication authentication,
+                                                          @PathVariable("numeroFacture") String numeroFacture,
+                                                          @RequestParam(name = "code", required = false) String code) {
+        exigerAdmin(authentication);
+        PrintJobResume job = PrintJobResume.from(factureA4Service.imprimerSurDemande(numeroFacture, code));
+        return Utilities.createSuccessResponse(HttpStatus.ACCEPTED, job, "Impression A4 mise en file");
+    }
+
+    /** Aperçu : PDF A4 d'une facture, sans impression. */
+    @GetMapping("/factures/{numeroFacture}/a4.pdf")
+    public ResponseEntity<byte[]> apercuA4(Authentication authentication,
+                                           @PathVariable("numeroFacture") String numeroFacture) {
+        exigerAdmin(authentication);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + numeroFacture + ".pdf\"")
+                .body(factureA4Service.rendrePourFacture(numeroFacture));
     }
 
     // ------------------------------------------------------------------ agents
@@ -132,6 +165,17 @@ public class ImpressionAdminApi {
         exigerAdmin(authentication);
         agentAdminService.supprimer(agentId);
         return Utilities.createSuccessResponse(HttpStatus.OK, (Object) null, "Agent supprimé");
+    }
+
+    /** Active/désactive la facture A4 de ce poste et le maintien du ticket 80 mm. Les champs absents ne changent pas. */
+    @PutMapping("/agents/{agentId}/facture-a4")
+    public ResponseEntity<Map<String, Object>> reglerFactureA4(Authentication authentication,
+                                                               @PathVariable("agentId") String agentId,
+                                                               @RequestBody FactureA4Request request) {
+        exigerAdmin(authentication);
+        AgentResume agent = AgentResume.from(
+                agentAdminService.reglerFactureA4(agentId, request.actif(), request.ticketThermique()));
+        return Utilities.createSuccessResponse(HttpStatus.OK, agent, "Facture A4 mise à jour");
     }
 
     @PostMapping("/agents/{agentId}/rotate-key")
