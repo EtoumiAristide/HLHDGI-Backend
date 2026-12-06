@@ -116,6 +116,95 @@ public class RapportExtractionUseCase {
     }
 
     /**
+     * Totaux du rapport pour l'écran, calculés par requêtes d'agrégation (sans charger les fichiers, les tickets ni
+     * les factures). Mêmes règles que {@link #genererRapport} ; la liste des fichiers est vide (voir
+     * {@link #getFichiersPagines}).
+     */
+    public RapportExtractionResponse genererTotaux(RapportExtractionRequest request) {
+        LocalDateTime debut = request.getDateDebut().atStartOfDay();
+        LocalDateTime fin = request.getDateFin().atTime(23, 59, 59);
+        String statutFiltre = request.getStatut() != null && !request.getStatut().isBlank() ? request.getStatut().trim() : null;
+
+        Map<String, Long> parStatut = fichierSourceRepository.compterParStatut(debut, fin).entrySet().stream()
+                .filter(e -> statutFiltre == null || statutFiltre.equalsIgnoreCase(e.getKey()))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+
+        long nombreFichiers = parStatut.values().stream().mapToLong(Long::longValue).sum();
+        long succes = parStatut.entrySet().stream().filter(e -> "SENT".equalsIgnoreCase(e.getKey()))
+                .mapToLong(Map.Entry::getValue).sum();
+        long erreur = parStatut.entrySet().stream().filter(e -> e.getKey().toUpperCase().contains("ERROR"))
+                .mapToLong(Map.Entry::getValue).sum();
+        long enAttente = parStatut.entrySet().stream().filter(e -> "PENDING".equalsIgnoreCase(e.getKey()))
+                .mapToLong(Map.Entry::getValue).sum();
+
+        Instant debutFacture = request.getDateDebut().atStartOfDay(ZoneId.systemDefault()).toInstant();
+        Instant finFacture = request.getDateFin().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        long totalFactures = factureRepository.countByIsAutomatisationTrueAndDateCreationBetween(debutFacture, finFacture);
+        long avoirs = factureRepository.countByIsAutomatisationTrueAndDateCreationBetweenAndTypeFacture(
+                debutFacture, finFacture, TypeFacture.FACTURE_AVOIR);
+
+        RapportExtractionTotaux totaux = RapportExtractionTotaux.builder()
+                .nombreFichiers((int) nombreFichiers)
+                .nombreFichiersSucces((int) succes)
+                .nombreFichiersErreur((int) erreur)
+                .nombreFichiersEnAttente((int) enAttente)
+                .nombreTicketsExtraits((int) ticketVenteRepository.compterPourFichiersDeLaPeriode(debut, fin, statutFiltre))
+                .nombreFacturesEnvoyees((int) (totalFactures - avoirs))
+                .nombreAvoirsEnvoyes((int) avoirs)
+                .build();
+
+        return RapportExtractionResponse.builder()
+                .dateDebut(request.getDateDebut())
+                .dateFin(request.getDateFin())
+                .fichiers(new ArrayList<>())
+                .totaux(totaux)
+                .build();
+    }
+
+    /**
+     * Page de la synthèse par fichier (écran), triée par date de création décroissante. Les compteurs
+     * (tickets, factures, avoirs) ne sont calculés que pour les fichiers de la page demandée.
+     */
+    public Page<RapportFichierDto> getFichiersPagines(RapportExtractionRequest request, int page, int size) {
+        LocalDateTime debut = request.getDateDebut().atStartOfDay();
+        LocalDateTime fin = request.getDateFin().atTime(23, 59, 59);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200),
+                Sort.by("dateCreation").descending());
+
+        Page<FichierSource> fichiers = fichierSourceRepository.findByPeriodePagine(debut, fin, request.getStatut(), pageable);
+
+        List<String> noms = fichiers.getContent().stream().map(FichierSource::getNomFichier).collect(Collectors.toList());
+        Map<String, Long> nombreFactures = new java.util.HashMap<>();
+        Map<String, Long> nombreAvoirs = new java.util.HashMap<>();
+        if (!noms.isEmpty()) {
+            Instant debutFacture = request.getDateDebut().atStartOfDay(ZoneId.systemDefault()).toInstant();
+            Instant finFacture = request.getDateFin().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant();
+            for (Object[] ligne : factureRepository.compterParFichierEtType(debutFacture, finFacture, noms)) {
+                String nomFichier = (String) ligne[0];
+                long nombre = ((Number) ligne[2]).longValue();
+                if (TypeFacture.FACTURE_AVOIR.equals(ligne[1])) {
+                    nombreAvoirs.merge(nomFichier, nombre, Long::sum);
+                } else {
+                    nombreFactures.merge(nomFichier, nombre, Long::sum);
+                }
+            }
+        }
+
+        return fichiers.map(fs -> RapportFichierDto.builder()
+                .id(fs.getId())
+                .nomFichier(fs.getNomFichier())
+                .statut(fs.getStatut())
+                .dateCreation(fs.getDateCreation())
+                .dateDerniereModification(fs.getDateDerniereModification())
+                .tentativeEnvoi(fs.getTentativeEnvoi())
+                .dernierMessageErreur(fs.getDernierMessageErreur())
+                .nombreTickets((int) ticketVenteRepository.countByNomFichierSource(fs.getNomFichier()))
+                .nombreFacturesEnvoyees(nombreFactures.getOrDefault(fs.getNomFichier(), 0L).intValue())
+                .nombreAvoirsEnvoyes(nombreAvoirs.getOrDefault(fs.getNomFichier(), 0L).intValue())
+                .build());
+    }
+
+    /**
      * Page du détail des factures automatisées, pour l'affichage à l'écran (liste potentiellement
      * nombreuse). Le tri se fait sur les propriétés de l'entité Facture (ex: "dateFacture",
      * "dateCreation", "numFacture").

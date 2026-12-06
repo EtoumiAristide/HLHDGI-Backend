@@ -14,6 +14,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 public interface FactureRepository extends JpaRepository<Facture, Integer> {
@@ -58,6 +59,26 @@ public interface FactureRepository extends JpaRepository<Facture, Integer> {
      * (la liste complète, elle, reste utilisée uniquement pour les exports Excel/PDF/Word).
      */
     Page<Facture> findByIsAutomatisationTrueAndDateCreationBetween(Instant debut, Instant fin, Pageable pageable);
+
+    long countByIsAutomatisationTrueAndDateCreationBetween(Instant debut, Instant fin);
+
+    long countByIsAutomatisationTrueAndDateCreationBetweenAndTypeFacture(Instant debut, Instant fin,
+                                                                          com.elpandor.hlh.modules.hlh.model.TypeFacture typeFacture);
+
+    /**
+     * Nombre de factures automatisées par fichier source et par type (vente / avoir) sur la période,
+     * pour les seuls fichiers demandés. Lignes : [nom du fichier, type de facture, nombre].
+     */
+    @Query("""
+            SELECT f.automatisationFileName, f.typeFacture, COUNT(f)
+            FROM Facture f
+            WHERE f.isAutomatisation = true
+              AND f.dateCreation BETWEEN :debut AND :fin
+              AND f.automatisationFileName IN :noms
+            GROUP BY f.automatisationFileName, f.typeFacture
+            """)
+    List<Object[]> compterParFichierEtType(@Param("debut") Instant debut, @Param("fin") Instant fin,
+                                           @Param("noms") Collection<String> noms);
 
     @Query(value = """
                 SELECT

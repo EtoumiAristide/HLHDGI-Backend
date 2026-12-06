@@ -38,4 +38,16 @@ public class TicketVenteRepositoryImpl implements TicketVenteRepository {
                 .map(mapper::toDomain)
                 .collect(Collectors.toList());
     }
+
+    @Override
+    public long countByNomFichierSource(String nomFichierSource) {
+        return jpaRepository.countByNomFichierSource(nomFichierSource);
+    }
+
+    @Override
+    public long compterPourFichiersDeLaPeriode(java.time.LocalDateTime debut, java.time.LocalDateTime fin, String statut) {
+        return (statut == null || statut.isBlank())
+                ? jpaRepository.compterPourFichiersDeLaPeriode(debut, fin)
+                : jpaRepository.compterPourFichiersDeLaPeriodeEtStatut(debut, fin, statut.trim());
+    }
 }

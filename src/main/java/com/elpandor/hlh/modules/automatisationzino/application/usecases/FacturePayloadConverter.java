@@ -70,7 +70,9 @@ public class FacturePayloadConverter {
 
         // --- Types ---
         facture.setTypeFacture(TypeFacture.FACTURE_VENTE);
-        facture.setTypeClient(TypeClient.B2C);
+        // Client entreprise : B2B uniquement si un NCC est fourni, sinon B2C comme avant
+        String ncc = nettoyer(ticket.getNcc());
+        facture.setTypeClient(ncc != null ? TypeClient.B2B : TypeClient.B2C);
 
         // --- Normalisation du mode de paiement : "glovo" -> "Espèces Franc CFA" ---
         String modePaiementBrut = ticket.getModePaiement() != null ? ticket.getModePaiement() : "INCONNU";
@@ -86,8 +88,10 @@ public class FacturePayloadConverter {
 
         // --- Client ---
         ClientPayload client = new ClientPayload();
-        client.setNom(ticket.getNomClient());
-        client.setNumeroCC("");
+        client.setNom(ticket.getNomClient()); // raison sociale pour une entreprise, nom du client sinon
+        client.setNumeroCC(ncc != null ? ncc : "");
+        client.setNumTel(nettoyer(ticket.getTelephone()));
+        client.setEmail(nettoyer(ticket.getEmail()));
         facture.setClientPayload(client);
 
         // --- Lignes de produits ---
@@ -159,6 +163,15 @@ public class FacturePayloadConverter {
         facture.setNumeroFacture("ZINO_" + refTicket + "_" + System.currentTimeMillis());
 
         return facture;
+    }
+
+    /** Texte rogné ; {@code null} s'il est vide (le champ n'est alors pas renseigné). */
+    private static String nettoyer(String valeur) {
+        if (valeur == null) {
+            return null;
+        }
+        String v = valeur.trim();
+        return v.isEmpty() ? null : v;
     }
 
     /**

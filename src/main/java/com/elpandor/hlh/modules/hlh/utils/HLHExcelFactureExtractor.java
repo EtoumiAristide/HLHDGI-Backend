@@ -23,7 +23,11 @@ public class HLHExcelFactureExtractor {
         this.typeFacture = typeFacture;
 
         for (int i = indexLectureFichier; i < workbook.getNumberOfSheets(); i++) {
-            Sheet sheet = workbook.getSheetAt(i); // Première feuille
+            // Les onglets masqués (récapitulatifs, calculs intermédiaires) ne sont pas des factures
+            if (workbook.getSheetVisibility(i) != SheetVisibility.VISIBLE) {
+                continue;
+            }
+            Sheet sheet = workbook.getSheetAt(i);
             FacturePayload facture = new FacturePayload();
 
             facture.setSheetName(sheet.getSheetName());
@@ -173,8 +177,8 @@ public class HLHExcelFactureExtractor {
             // Vérifie si la ligne contient un produit
             Cell productCell = row.getCell(1); // Colonne B (Produit / Service)
 //            System.out.println("productCell "+productCell);
-            if (productCell.getCellType() == CellType.BLANK) {
-                continue; // Ligne vide
+            if (productCell == null || productCell.getCellType() == CellType.BLANK) {
+                continue; // Ligne vide ou sans cellule en colonne B (ex. ligne de mise en forme)
             }
 
             LigneProduitPayload ligne = new LigneProduitPayload();

@@ -2,7 +2,11 @@ package com.elpandor.hlh.modules.automatisationzino.domain.repository;
 
 import com.elpandor.hlh.modules.automatisationzino.domain.model.FichierSource;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface FichierSourceRepository {
@@ -28,4 +32,14 @@ public interface FichierSourceRepository {
      * Utilisé pour le rapport d'état des extractions.
      */
     List<FichierSource> findByPeriode(java.time.LocalDateTime debut, java.time.LocalDateTime fin);
+
+    /**
+     * Page de fichiers créés dans l'intervalle [debut, fin], éventuellement filtrés par statut
+     * (insensible à la casse ; {@code null} ou vide = tous les statuts). Le tri est porté par {@code pageable}.
+     */
+    /** Nombre de fichiers créés dans l'intervalle [debut, fin], par statut (statut absent = clé vide). */
+    Map<String, Long> compterParStatut(java.time.LocalDateTime debut, java.time.LocalDateTime fin);
+
+    Page<FichierSource> findByPeriodePagine(java.time.LocalDateTime debut, java.time.LocalDateTime fin,
+                                            String statut, Pageable pageable);
 }

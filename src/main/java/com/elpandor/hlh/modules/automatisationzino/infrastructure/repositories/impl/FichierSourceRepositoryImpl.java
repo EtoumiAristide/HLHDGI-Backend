@@ -6,6 +6,8 @@ import com.elpandor.hlh.modules.automatisationzino.infrastructure.repositories.e
 import com.elpandor.hlh.modules.automatisationzino.infrastructure.repositories.jpa.FichierSourceJpaRepository;
 import com.elpandor.hlh.modules.automatisationzino.infrastructure.repositories.mapper.FichierSourceMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
@@ -81,5 +83,24 @@ public class FichierSourceRepositoryImpl implements FichierSourceRepository {
         return jpaRepository.findByDateCreationBetweenOrderByDateCreationDesc(debut, fin).stream()
                 .map(mapper::toDomain)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public Page<FichierSource> findByPeriodePagine(java.time.LocalDateTime debut, java.time.LocalDateTime fin,
+                                                   String statut, Pageable pageable) {
+        Page<FichierSourceEntity> page = (statut == null || statut.isBlank())
+                ? jpaRepository.findByDateCreationBetween(debut, fin, pageable)
+                : jpaRepository.findByDateCreationBetweenAndStatutIgnoreCase(debut, fin, statut.trim(), pageable);
+        return page.map(mapper::toDomain);
+    }
+
+    @Override
+    public java.util.Map<String, Long> compterParStatut(java.time.LocalDateTime debut, java.time.LocalDateTime fin) {
+        java.util.Map<String, Long> comptes = new java.util.HashMap<>();
+        for (Object[] ligne : jpaRepository.compterParStatut(debut, fin)) {
+            String statut = ligne[0] != null ? (String) ligne[0] : "";
+            comptes.merge(statut, ((Number) ligne[1]).longValue(), Long::sum);
+        }
+        return comptes;
     }
 }

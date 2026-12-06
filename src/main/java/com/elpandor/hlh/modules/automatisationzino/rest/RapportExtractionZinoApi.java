@@ -5,6 +5,7 @@ import com.elpandor.hlh.common.utils.Utilities;
 import com.elpandor.hlh.modules.automatisationzino.application.dto.RapportExtractionRequest;
 import com.elpandor.hlh.modules.automatisationzino.application.dto.RapportExtractionResponse;
 import com.elpandor.hlh.modules.automatisationzino.application.dto.RapportFactureDto;
+import com.elpandor.hlh.modules.automatisationzino.application.dto.RapportFichierDto;
 import com.elpandor.hlh.modules.automatisationzino.application.usecases.RapportExtractionUseCase;
 import jakarta.mail.MessagingException;
 import jakarta.validation.Valid;
@@ -38,9 +39,25 @@ public class RapportExtractionZinoApi {
     private static final DateTimeFormatter FMT_FICHIER = DateTimeFormatter.ofPattern("ddMMyyyy");
 
     @PostMapping
-    public ResponseEntity<Map<String, Object>> getRapport(@Valid @RequestBody RapportExtractionRequest request) {
-        RapportExtractionResponse rapport = rapportExtractionUseCase.genererRapport(request);
+    public ResponseEntity<Map<String, Object>> getRapport(
+            @RequestParam(defaultValue = "true") boolean avecFichiers,
+            @Valid @RequestBody RapportExtractionRequest request) {
+        // Écran : totaux seuls, par requêtes d'agrégation ; la synthèse par fichier est chargée page par page (/fichiers)
+        RapportExtractionResponse rapport = avecFichiers
+                ? rapportExtractionUseCase.genererRapport(request)
+                : rapportExtractionUseCase.genererTotaux(request);
         return Utilities.createSuccessResponse(HttpStatus.OK, rapport, "Rapport d'état des extractions Zino");
+    }
+
+    @PostMapping("/fichiers")
+    public ResponseEntity<Map<String, Object>> getFichiersPagines(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @Valid @RequestBody RapportExtractionRequest request) {
+
+        Page<RapportFichierDto> fichiers = rapportExtractionUseCase.getFichiersPagines(request, page, size);
+
+        return Utilities.createSuccessResponse(HttpStatus.OK, fichiers, "Synthèse par fichier - Rapport Zino");
     }
 
     @PostMapping("/factures")

@@ -15,4 +15,13 @@ public interface TicketVenteRepository {
     List<TicketVenteZino> saveAll(List<TicketVenteZino> tickets, String nomFichierSource);
 
     List<TicketVenteZino> findByNomFichierSource(String nomFichierSource);
+
+    /** Nombre de tickets d'un fichier, sans charger les tickets. */
+    long countByNomFichierSource(String nomFichierSource);
+
+    /**
+     * Nombre de tickets des fichiers créés dans l'intervalle [debut, fin], éventuellement limité à un statut de
+     * fichier ({@code null} ou vide = tous les statuts).
+     */
+    long compterPourFichiersDeLaPeriode(java.time.LocalDateTime debut, java.time.LocalDateTime fin, String statut);
 }
